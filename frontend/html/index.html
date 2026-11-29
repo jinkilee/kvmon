@@ -11,9 +11,12 @@
     <header class="topbar">
       <div>
         <h1>KV Cache Monitor</h1>
-        <select id="server" class="server-select" aria-label="vLLM 서버">
-          <option value="">서버 선택…</option>
-        </select>
+        <div class="title-row">
+          <select id="server" class="server-select" aria-label="vLLM 서버">
+            <option value="">서버 선택…</option>
+          </select>
+          <a class="nav-link" id="to-blocks" href="blocks.html">블록 뷰 →</a>
+        </div>
       </div>
       <div class="controls">
         <div class="seg" id="range" role="group" aria-label="시간 범위">

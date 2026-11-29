@@ -3,6 +3,10 @@ FROM ${VLLM_IMAGE}
 
 RUN pip install --no-cache-dir nvidia-ml-py prometheus_client
 
+# vLLM plugin that dumps the PagedAttention block pool for the block view
+COPY kvmon_blocks /opt/kvmon_blocks
+RUN pip install --no-cache-dir --no-deps /opt/kvmon_blocks
+
 WORKDIR /app
 COPY exporter.py entrypoint.sh /app/
 RUN chmod +x /app/entrypoint.sh

@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="ko" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>KV Cache Monitor · 블록 뷰</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="viz-root">
+    <header class="topbar">
+      <div>
+        <h1>PagedAttention 블록 뷰</h1>
+        <div class="title-row">
+          <select id="server" class="server-select" aria-label="vLLM 서버">
+            <option value="">서버 선택…</option>
+          </select>
+          <a class="nav-link" id="to-dash" href="index.html">← 대시보드</a>
+        </div>
+      </div>
+      <div class="controls">
+        <button class="btn" id="pause" aria-pressed="false">일시정지</button>
+        <span class="status" id="status"><span class="dot"></span><span id="status-text">연결 중…</span></span>
+      </div>
+    </header>
+
+    <div id="pick" class="empty">위에서 볼 vLLM 서버를 고르세요. 목록은 <code>config/servers.yml</code>에서 정합니다.</div>
+    <div id="nodata" class="empty" hidden></div>
+
+    <main id="view" hidden>
+      <section class="tiles tiles-6">
+        <div class="tile"><div class="label">물리 블록</div><div class="value" id="t-total">–</div><div class="unit" id="t-total-u">–</div></div>
+        <div class="tile"><div class="label">사용 중</div><div class="value" id="t-used">–</div><div class="unit" id="t-used-u">–</div></div>
+        <div class="tile"><div class="label">공유 (ref ≥ 2)</div><div class="value" id="t-shared">–</div><div class="unit" id="t-shared-u">–</div></div>
+        <div class="tile"><div class="label">캐시됨 (free)</div><div class="value" id="t-cached">–</div><div class="unit">prefix 해시가 남은 빈 블록</div></div>
+        <div class="tile"><div class="label">빈 블록</div><div class="value" id="t-free">–</div><div class="unit" id="t-free-u">–</div></div>
+        <div class="tile"><div class="label">블록을 가진 요청</div><div class="value" id="t-reqs">–</div><div class="unit" id="t-reqs-u">–</div></div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <h2>물리 블록 (GPU KV cache)</h2>
+          <span class="hint" id="grid-hint"></span>
+        </div>
+        <div class="legend" id="grid-legend"></div>
+        <div class="grid-wrap" id="grid"></div>
+        <p class="hint grid-note">칸 하나가 물리 블록 하나입니다. 블록에 마우스를 올리면 그 블록을 가진 요청의 블록이 모두 강조되고, 요청을 클릭하면 논리 블록 순서대로 선이 이어집니다.</p>
+      </section>
+
+      <div class="two-col">
+        <section class="panel">
+          <div class="panel-head"><h2>요청</h2><span class="hint">클릭하면 block table을 봅니다</span></div>
+          <div class="table-wrap">
+            <table class="reqs">
+              <thead><tr><th>요청 ID</th><th>상태</th><th class="num">토큰 (KV / 전체)</th><th class="num">블록</th><th class="num">마지막 블록</th><th class="num">공유 블록</th></tr></thead>
+              <tbody id="reqs"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head"><h2 id="bt-title">Block table</h2><span class="hint" id="bt-hint"></span></div>
+          <div id="bt" class="bt"><div class="bt-empty">왼쪽에서 요청을 고르세요.</div></div>
+          <div id="cow" hidden>
+            <h3 class="cow-title">최근 copy-on-write</h3>
+            <div id="cow-list" class="cow-list"></div>
+          </div>
+        </section>
+      </div>
+
+      <section class="panel">
+        <div class="panel-head"><h2>연속 할당이었다면?</h2><span class="hint" id="cmp-hint"></span></div>
+        <div class="cmp" id="cmp"></div>
+        <div class="legend" id="cmp-legend"></div>
+        <p class="hint cmp-note" id="cmp-note"></p>
+      </section>
+    </main>
+
+    <div class="tooltip" id="tooltip" hidden></div>
+  </div>
+  <script src="blocks.js"></script>
+</body>
+</html>

@@ -112,6 +112,33 @@ vLLM 버전은 `serving/Dockerfile`의 `VLLM_IMAGE` 인자로 바꿉니다.
 - PCIe Read/Write: RX(Host→GPU) / TX(GPU→Host)
 - vLLM이 쓰는 GPU에는 "vLLM 사용 중", 아닌 GPU에는 "vLLM 미할당" 표시
 
+## 블록 뷰 (PagedAttention)
+
+대시보드 왼쪽 위의 **블록 뷰 →** (또는 http://localhost:8080/blocks.html)에서 vLLM이 KV cache를 실제로 어떻게 블록 단위로 관리하는지 봅니다. 0.5초마다 갱신되며, 캡처할 때는 오른쪽 위 **일시정지**를 누릅니다.
+
+- **물리 블록 격자**: GPU KV cache의 물리 블록 전체를 한 칸씩 그립니다. 사용 중(ref = 1) · 공유(ref ≥ 2) · 캐시됨(free지만 prefix 해시가 남아 재사용 가능) · 빈 블록으로 칠합니다. 마지막 블록처럼 덜 찬 블록은 빈 슬롯 비율만큼 윗부분이 비어 보입니다. 블록에 마우스를 올리면 그 블록을 가진 요청의 블록이 모두 강조됩니다.
+- **요청 / Block table**: 요청을 고르면 논리 블록 i → 물리 블록 #id 매핑, 블록별로 채워진 슬롯, ref_cnt를 보여줍니다. 격자에는 논리 순서대로 물리 블록을 잇는 선이 그려집니다.
+- **연속 할당이었다면?**: 지금 블록을 가진 요청들이 논문의 기존 방식처럼 요청마다 `max_model_len`만큼 미리 잡았다면 얼마가 필요하고 얼마가 낭비인지, 실제 PagedAttention 사용량과 나란히 비교합니다.
+- **copy-on-write**: 엔진이 블록을 복사하면(부분 prefix hit, hybrid 모델) 최근 기록이 나옵니다. 일반 Transformer 모델에서는 블록 공유가 prefix caching의 ref_cnt로만 나타나고 CoW는 일어나지 않습니다.
+
+prefix 공유를 보고 싶으면 공통 prefix를 붙여 부하를 겁니다:
+
+```bash
+NUM_PROMPTS=300 REQUEST_RATE=12 MAX_CONCURRENCY=48 ./bench.sh --random-prefix-len 256 --random-range-ratio 0.5
+```
+
+**동작 방식**: `serving/kvmon_blocks`는 vLLM general plugin(`vllm.general_plugins` entry point)입니다. EngineCore 프로세스의 `Scheduler` 생성 직후와 `schedule` / `update_from_output` / `finish_requests` 뒤에 끼어들어, 최대 `KVMON_BLOCKS_INTERVAL`(기본 0.25초)마다 `BlockPool.blocks`의 ref_cnt·해시 여부와 요청별 `req_to_blocks`(block table)를 복사합니다. JSON 변환과 파일 쓰기는 별도 스레드가 하고, exporter가 `:9400/blocks`로 내보냅니다. 프론트엔드는 Prometheus의 `gpu` job 주소로 exporter를 찾아 `/blocks/<exporter>` 프록시로 가져옵니다. 블록 수만큼 지표가 늘어나므로 Prometheus에는 넣지 않습니다.
+
+- 블록 26,492개 기준으로 스냅샷 복사 1회에 약 0.6 ms가 걸립니다 (0.25초마다면 스케줄러 시간의 0.3% 미만).
+- vLLM 0.33.0 내부 구조에 맞춰 작성했습니다. 버전이 달라 구조가 맞지 않으면 경고만 남기고 꺼지며 엔진에는 영향이 없습니다.
+- KV cache 그룹이 여러 개인 hybrid 모델은 0번 그룹의 block table만 보여줍니다. 데이터 병렬(DP)은 0번 엔진만 보여줍니다. TP > 1이면 모든 GPU가 같은 블록 배치를 쓰므로 격자 하나로 충분하며, 바이트 값은 GPU 1장 기준입니다.
+
+| 변수 | 기본값 | 설명 |
+|---|---|---|
+| `KVMON_BLOCKS` | `1` | `0`이면 플러그인을 끔 |
+| `KVMON_BLOCKS_INTERVAL` | `0.25` | 스냅샷 최소 간격(초) |
+| `KVMON_BLOCKS_PATH` | `/tmp/kvmon/blocks.json` | 플러그인이 쓰고 exporter가 읽는 파일 |
+
 ## 부하 테스트 (`bench.sh`)
 
 실행 중인 `kvmon-serving` 컨테이너 안에서 `vllm bench serve`를 랜덤 프롬프트로 돌립니다. 도는 동안 대시보드에서 요청 수와 KV Cache가 변하는 걸 볼 수 있습니다. 컨테이너 안에서 8000번으로 직접 요청하므로 호스트 포트 설정과 상관없이 동작합니다.
@@ -187,6 +214,7 @@ INPUT_LEN=2048 OUTPUT_LEN=1024 ./bench.sh --ignore-eos       # 뒤 인자는 vll
 | 선택 상자에 서버가 "응답 없음" | 그 호스트에서 vLLM이 떠 있는지, Prometheus 컨테이너에서 그 주소로 접근되는지(방화벽) 확인 |
 | 선택 상자에 "목록에 없음"이 나오고 `servers.yml`을 고쳐도 반영이 안 됨 | 브랜치 전환·merge 등으로 `config/` 폴더가 지워졌다 다시 생기면 Prometheus 컨테이너가 옛 폴더를 계속 봅니다. `docker compose up -d --force-recreate prometheus`로 컨테이너를 다시 만들기 |
 | `bench.sh` 실행 시 `No such container` | 먼저 `docker compose up -d`로 스택을 띄우기 |
+| 블록 뷰에 "블록 스냅샷이 없습니다" | serving 이미지를 다시 빌드했는지(`docker compose up -d --build serving`), `docker logs kvmon-serving`에 `kvmon_blocks: block snapshots ->` 줄이 있는지 확인 |
 
 ## 파일 구조
 
@@ -199,12 +227,13 @@ INPUT_LEN=2048 OUTPUT_LEN=1024 ./bench.sh --ignore-eos       # 뒤 인자는 vll
 │   └── servers.yml          # 모니터링할 vLLM 서버 목록
 ├── frontend/
 │   ├── Dockerfile           # nginx:alpine
-│   ├── nginx.conf           # :8080, /api/* → prometheus:9090
-│   └── html/                # index.html, app.js, style.css (외부 라이브러리 없음)
+│   ├── nginx.conf           # :8080, /api/* → prometheus:9090, /blocks/<exporter> → exporter /blocks
+│   └── html/                # index.html, app.js, blocks.html, blocks.js, style.css (외부 라이브러리 없음)
 ├── serving/
 │   ├── Dockerfile           # vllm/vllm-openai + nvidia-ml-py, prometheus_client
 │   ├── entrypoint.sh        # exporter 백그라운드 실행 + vllm serve (로그 tee)
-│   └── exporter.py          # GPU 메모리 구성 / 사용률 / Read/Write exporter
+│   ├── exporter.py          # GPU 메모리 구성 / 사용률 / Read/Write exporter, /blocks
+│   └── kvmon_blocks/        # vLLM plugin: block pool / block table 스냅샷
 ├── prometheus/
 │   ├── Dockerfile
 │   └── prometheus.yml       # scrape 2s: servers.yml의 vLLM(/metrics) + exporter(:9400)

@@ -445,8 +445,14 @@ select.addEventListener("change", () => {
   generation++;
   resetDashboard();
   history.replaceState(null, "", server ? `#server=${encodeURIComponent(server)}` : location.pathname);
+  syncBlocksLink();
   refresh();
 });
+
+function syncBlocksLink() {
+  document.getElementById("to-blocks").href = "blocks.html" + (server ? `#server=${encodeURIComponent(server)}` : "");
+}
+syncBlocksLink();
 
 document.getElementById("range").addEventListener("click", (e) => {
   const btn = e.target.closest("button");

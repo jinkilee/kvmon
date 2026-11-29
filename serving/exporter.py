@@ -7,6 +7,9 @@ Exposes, per detected GPU (all GPUs NVML can see):
   - other memory = used - model - kv allocated
   - GPU utilization, memory-controller (read/write) utilization, PCIe RX/TX throughput
 
+Also serves /blocks: the latest PagedAttention block-pool snapshot written by
+the kvmon_blocks vLLM plugin (see serving/kvmon_blocks), for the block view.
+
 GPUs that vLLM does not use (index >= TP*PP) report model=0 and kv=0, so all of
 their used memory shows up as "other".
 """
@@ -14,11 +17,13 @@ their used memory shows up as "other".
 import math
 import os
 import re
+import threading
 import time
 import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pynvml
-from prometheus_client import Gauge, start_http_server
+from prometheus_client import CONTENT_TYPE_LATEST, Gauge, generate_latest
 
 LOG_PATH = os.environ.get("VLLM_LOG_PATH", "/var/log/vllm/vllm.log")
 VLLM_METRICS_URL = os.environ.get("VLLM_METRICS_URL", "http://127.0.0.1:8000/metrics")
@@ -27,6 +32,7 @@ INTERVAL = float(os.environ.get("EXPORTER_INTERVAL", "1.0"))
 TP = int(os.environ.get("TENSOR_PARALLEL_SIZE", "1"))
 PP = int(os.environ.get("PIPELINE_PARALLEL_SIZE", "1"))
 WORLD = TP * PP
+BLOCKS_PATH = os.environ.get("KVMON_BLOCKS_PATH", "/tmp/kvmon/blocks.json")
 GIB = 1024 ** 3
 
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
@@ -147,6 +153,42 @@ def scrape_vllm():
     return usage, received
 
 
+class Handler(BaseHTTPRequestHandler):
+    """/metrics for Prometheus, /blocks for the block view."""
+
+    def do_GET(self):
+        path = self.path.split("?", 1)[0]
+        if path == "/blocks":
+            try:
+                with open(BLOCKS_PATH, "rb") as f:
+                    body = f.read()
+                self._send(200, "application/json", body)
+            except FileNotFoundError:
+                self._send(404, "application/json",
+                           b'{"error":"no block snapshot yet (is the kvmon_blocks plugin loaded?)"}')
+        elif path in ("/", "/metrics"):
+            self._send(200, CONTENT_TYPE_LATEST, generate_latest())
+        else:
+            self._send(404, "text/plain", b"not found")
+
+    def _send(self, code, ctype, body):
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
+
+
+def serve(port):
+    server = ThreadingHTTPServer(("0.0.0.0", port), Handler)
+    server.daemon_threads = True
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+
 def nvml(fn, *args, default=math.nan):
     try:
         return fn(*args)
@@ -169,7 +211,7 @@ def main():
           f"serving on :{EXPORTER_PORT}", flush=True)
 
     logs = LogState(LOG_PATH)
-    start_http_server(EXPORTER_PORT)
+    serve(EXPORTER_PORT)
 
     pcie_ok = True
     while True:
