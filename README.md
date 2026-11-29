@@ -114,6 +114,8 @@ vLLM 버전은 `serving/Dockerfile`의 `VLLM_IMAGE` 인자로 바꿉니다.
 
 ## 블록 뷰 (PagedAttention)
 
+![blocks](gif/blocks.gif)
+
 대시보드 왼쪽 위의 **블록 뷰 →** (또는 http://localhost:8080/blocks.html)에서 vLLM이 KV cache를 실제로 어떻게 블록 단위로 관리하는지 봅니다. 0.5초마다 갱신되며, 캡처할 때는 오른쪽 위 **일시정지**를 누릅니다.
 
 - **물리 블록 격자**: GPU KV cache의 물리 블록 전체를 한 칸씩 그립니다. 사용 중(ref = 1) · 공유(ref ≥ 2) · 캐시됨(free지만 prefix 해시가 남아 재사용 가능) · 빈 블록으로 칠합니다. 마지막 블록처럼 덜 찬 블록은 빈 슬롯 비율만큼 윗부분이 비어 보입니다. 블록에 마우스를 올리면 그 블록을 가진 요청의 블록이 모두 강조됩니다.
