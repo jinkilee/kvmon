@@ -114,7 +114,7 @@ vLLM 버전은 `serving/Dockerfile`의 `VLLM_IMAGE` 인자로 바꿉니다.
 
 ## 블록 뷰 (PagedAttention)
 
-![blocks](gif/blocks.gif)
+![blocks](gif/pagedattention.gif)
 
 대시보드 왼쪽 위의 **블록 뷰 →** (또는 http://localhost:8080/blocks.html)에서 vLLM이 KV cache를 실제로 어떻게 블록 단위로 관리하는지 봅니다. 0.5초마다 갱신되며, 캡처할 때는 오른쪽 위 **일시정지**를 누릅니다.
 
