@@ -1,4 +1,4 @@
-![kvmon](gif/kvmon.gif)
+![kvmon](gif/pagedattention.gif)
 
 # KV Cache Monitor
 
